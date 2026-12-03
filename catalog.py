@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit, quote
 import webbrowser
 import zipfile
+import studio_launch
 from catalog_features import CATEGORIES, classify, visual_groups
 from local_trash import LocalTrash, TRASH, safe, fingerprint
 
@@ -334,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
             if url.path == '/api/session':
-                return self.json(200, {'token': self.catalog.token, 'can_choose': self.local() and not self.catalog.locked, 'can_trash': not self.catalog.read_only})
+                return self.json(200, {'token': self.catalog.token, 'can_choose': self.local() and not self.catalog.locked, 'can_trash': not self.catalog.read_only, 'studio': {**studio_launch.status(), 'available': self.local() and studio_launch.status()['available']}})
             if url.path == '/api/status':
                 return self.json(200, self.catalog.status())
             if url.path == '/api/browse':
@@ -452,6 +453,16 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(payload)
             if not isinstance(data, dict):
                 return self.fail(400, 'Invalid request.')
+            if self.path == '/api/studio/open':
+                if not self.local() or origin != 'http://' + self.headers.get('Host', ''):
+                    return self.fail(403, 'Open this catalog on the Mac running Bambu Studio.')
+                if set(data) != {'id'} or not isinstance(data['id'], str):
+                    return self.fail(400, 'Choose a model from the current catalog.')
+                with self.catalog.lock:
+                    if not self.catalog.result or self.catalog.state['scanning']:
+                        return self.fail(409, 'Wait for the directory scan to finish.')
+                    result = studio_launch.open_entry(self.catalog.root, self.catalog.result['entries'], data['id'])
+                return self.json(200, result)
             if self.path == '/api/review/exact':
                 if data:
                     return self.fail(400, 'Invalid review request.')
@@ -509,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(202, {'scanning': True})
             return self.fail(404, 'Not found.')
         except (ValueError, OSError, UnicodeError) as error:
-            message = str(error)[:240] if self.path.startswith(('/api/trash/', '/api/review/')) else 'Enter an existing, readable directory path.'
+            message = str(error)[:240] if self.path.startswith(('/api/trash/', '/api/review/', '/api/studio/')) else 'Enter an existing, readable directory path.'
             self.fail(400, message)
 
     def do_DELETE(self):

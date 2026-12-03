@@ -7,7 +7,7 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
-COPY catalog.py catalog_features.py local_trash.py ./
+COPY catalog.py catalog_features.py local_trash.py studio_launch.py ./
 COPY web ./web
 COPY --from=viewer /build/web/viewer.bundle.js /build/web/viewer.bundle.js.LEGAL.txt ./web/
 COPY LICENSE THIRD_PARTY_NOTICES.txt ./

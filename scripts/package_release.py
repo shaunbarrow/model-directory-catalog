@@ -4,7 +4,7 @@ import argparse,hashlib,json,sys,tempfile,zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from scripts.make_demo import create_demo
-FILES=['catalog.py','catalog_features.py','local_trash.py','compose.trash.yaml','tests/test_features.py','README.md','LICENSE','THIRD_PARTY_NOTICES.txt','Start-Windows.bat','Start-Mac.command','start-linux.sh','Dockerfile','compose.yaml','.dockerignore','.gitignore','package.json','package-lock.json','src/viewer.js','web/index.html','web/style.css','web/app.js','web/viewer.bundle.js','web/viewer.bundle.js.LEGAL.txt','scripts/make_demo.py','scripts/package_release.py','tests/test_catalog.py','.github/workflows/checks.yml','.github/workflows/release.yml']
+FILES=['catalog.py','studio_launch.py','scripts/install_mac_launcher.py','tests/test_studio.py','catalog_features.py','local_trash.py','compose.trash.yaml','tests/test_features.py','README.md','LICENSE','THIRD_PARTY_NOTICES.txt','Start-Windows.bat','Start-Mac.command','start-linux.sh','Dockerfile','compose.yaml','.dockerignore','.gitignore','package.json','package-lock.json','src/viewer.js','web/index.html','web/style.css','web/app.js','web/viewer.bundle.js','web/viewer.bundle.js.LEGAL.txt','scripts/make_demo.py','scripts/package_release.py','tests/test_catalog.py','.github/workflows/checks.yml','.github/workflows/release.yml']
 def package(destination=None):
  version=json.loads((ROOT/'package.json').read_text())['version']
  target=Path(destination) if destination else ROOT/'releases';target.mkdir(parents=True,exist_ok=True)

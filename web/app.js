@@ -106,6 +106,7 @@ function detail(entry) {
   $('view-controls').hidden = true; $('wireframe').textContent = 'Wireframe'; $('wireframe').dataset.on = '';
   $('detail-note').textContent = entry.preview_note || (entry.kind === 'model' && !entry.previewable ? 'This format can be cataloged and downloaded. Use its original application to open the 3D geometry.' : '');
   if (!image) $('viewer-message').textContent = entry.previewable ? 'Open the 3D preview to rotate and inspect this model.' : 'Download the original to open it in its 3D application.';
+  $('open-studio').hidden = !state.session?.studio?.available || entry.kind !== 'model' || !state.session.studio.formats.includes(entry.ext); $('open-studio').disabled=false; $('open-studio').textContent='Open in Bambu Studio';
   $('detail-trash').hidden = entry.kind !== 'model' || !state.session?.can_trash; $('show-photo').hidden = !image;
   $('detail-dialog').showModal();
 }
@@ -218,6 +219,7 @@ async function reviewOperation(action, ids) {
 function cancelOperation() { if (operationBusy) return; pendingPlan = null; $('operation-dialog').close(); }
 $('trash-selected').onclick = () => reviewOperation('trash', [...state.selected]);
 $('detail-trash').onclick = () => { const id = state.detail.id; closeDetail(); reviewOperation('trash', [id]); };
+$('open-studio').onclick = async () => { const entry=state.detail; $('open-studio').disabled=true; try { await api('/api/studio/open',{id:entry.id}); if(state.detail===entry) $('open-studio').textContent='Sent to Bambu Studio'; } catch(e) { if(state.detail===entry) $('viewer-message').textContent=e.message; } finally { if(state.detail===entry) $('open-studio').disabled=false; } };
 $('copy-id').onclick = async () => { try { await navigator.clipboard.writeText(state.detail.id); $('copy-id').textContent='ID copied'; } catch { const range=document.createRange();range.selectNodeContents($('detail-id'));const selection=getSelection();selection.removeAllRanges();selection.addRange(range);$('copy-id').textContent='ID selected — copy'; } };
 $('show-photo').onclick = () => { detailAbort?.abort(); state.detailEpoch++; state.viewer?.dispose(); state.viewer = null; $('viewer').replaceChildren(); $('detail-image').hidden = false; $('view-controls').hidden = true; $('load-model').hidden = !state.detail.previewable; $('load-model').disabled = false; $('viewer-message').textContent = ''; };
 $('operation-close').onclick = cancelOperation; $('operation-cancel').onclick = cancelOperation;

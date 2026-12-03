@@ -17,7 +17,7 @@ You need **Python 3.9 or later**, available from [python.org](https://www.python
    - **Linux:** run `./start-linux.sh` or `python3 catalog.py`.
 3. Your browser opens at `http://127.0.0.1:8068`.
 4. Click **Choose directory**, browse or paste a path, then click **Scan this directory**.
-5. Browse categories, sort, search, or open a model and choose **View in 3D**.
+5. Browse categories, sort, search, or open a model and choose **View in 3D**. On the host Mac, use **Open in Bambu Studio** to hand the original file to your slicer.
 6. Use **Find duplicates** to compare same names/prompts, similar previews, or exact file copies.
 7. To clean up, tap **Select**, choose model files, then **Move to Trash**. Review the exact paths and confirm. Use **Trash → Restore selected** to undo.
 
@@ -68,6 +68,24 @@ Categories use model names, filenames and available prompts. A design can belong
 - **Exact file copies → Check file contents:** reads matching-size, same-format candidates and compares SHA-256 hashes. This verifies identical file bytes, not geometrically equivalent models saved differently. Changed or unreadable files are skipped and reported.
 
 The selected category, search, format and folder filters apply to review results too. Group labels appear on cards; every copy retains its own path and ID. Review results reset on a new scan. You choose what to keep.
+
+## Open directly in Bambu Studio on a Mac
+
+When the catalog runs on the same Mac as an installed `/Applications/BambuStudio.app` (or `~/Applications/BambuStudio.app`), open the catalog at its **localhost** address. A supported model's detail panel includes **Open in Bambu Studio**. The app hands the existing local file to Studio in a separate instance, preserving the project already open in the original instance. It never sends slicing or print commands.
+
+The direct handoff accepts scanned STL, 3MF, OBJ, STEP/STP and AMF files. Changed, missing, symlinked, trashed or unindexed paths are rejected. Studio itself decides which content it can import and may show import/setup dialogs. You must review your printer and settings before choosing to print. The button is hidden for other formats, other operating systems, Docker hosts without Studio, and clients browsing from a different computer or iPad. Downloads still work everywhere.
+
+For an archive catalog hosted on a separate server, a Mac can optionally install the included local URL launcher:
+
+```sh
+python3 -B scripts/install_mac_launcher.py --root "/path/to/mounted/raw-archive"
+```
+
+This option is specifically for raw archives containing `visual-catalog/ipad-catalog.json`, UUID model folders, and relative `stlFile` inventory paths. It builds `~/Applications/Model Catalog Launcher.app` using macOS's built-in tools, registers `modelcatalog://bambu/MODEL-UUID`, and stores the chosen root inside the local app. Keep the app in that location and the model share mounted. Install once on each Mac; if the destination exists, choose a new location with `--destination` instead of overwriting it.
+
+A server catalog can then offer a link such as `modelcatalog://bambu/00000000-0000-0000-0000-000000000001`, using an actual model ID from that archive. The Mac's browser may ask to open **Model Catalog Launcher** the first time. The launcher resolves only known IDs to existing STLs inside its configured archive. It never accepts arbitrary paths, shell commands, remote download URLs or print actions. A missing mount or trashed STL produces an error. This does not launch Studio on a remote Mac from an iPad.
+
+Bambu's own web URL handlers have documented platform differences and restrictions on remote STL imports, so the catalog uses the local original-file handoff instead: [STL URL-handler issue](https://github.com/bambulab/BambuStudio/issues/11422), [Mac URL-handler issue](https://github.com/bambulab/BambuStudio/issues/9543).
 
 ## Recoverable local Trash
 
