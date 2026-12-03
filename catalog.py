@@ -598,7 +598,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, 'Cannot start catalog: {}\n'.format(error))
     url = 'http://127.0.0.1:{}/'.format(server.server_port)
-    print('\nModel Directory Catalog\nOpen: '+url+'\nBrowsing keeps originals intact. Only confirmed Trash actions move selected model files.\n', flush=True)
+    print('\n3D File Viewer\nOpen: '+url+'\nBrowsing keeps originals intact. Only confirmed Trash actions move selected model files.\n', flush=True)
     if server.lan:
         print('Home Wi-Fi access enabled on port {}. Use this computer’s private IP address on your iPad.\nFolder changes remain available only on this computer.\n'.format(server.server_port), flush=True)
     if not args.no_open:

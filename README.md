@@ -1,8 +1,8 @@
-# Model Directory Catalog
+# 3D File Viewer
 
 Point it at a folder. Scan it. Browse your 3D models visually.
 
-A local catalog with optional recoverable Trash for model collections, duplicates, variants, and preview images. No account, Meshy connection, database, or cloud upload is required. Each file path gets its own card—even when two files have identical contents.
+A local catalog with optional recoverable Trash for model collections, duplicates, variants, and preview images. No account, database, or cloud upload is required. Each file path gets its own card—even when two files have identical contents.
 
 ## Download and start
 
@@ -51,7 +51,7 @@ py -3 catalog.py "C:\Models"
 - Single or multiple model-file selection (up to 100), an exact-path confirmation, recoverable local Trash and Restore.
 - Automatic 3D thumbnails for visible supported model files up to 32 MB.
 - Nearby preview images matched by filename or standard `preview`, `thumbnail`, and `cover` names.
-- Meshy-style `metadata.json` names/IDs and `result__previewUrl.png`, including metadata inherited from nearby ancestor folders.
+- Local `metadata.json` names/IDs and `result__previewUrl.png`, including metadata inherited from nearby ancestor folders.
 - Rescanning to discover added files or forget removed files. Browsing and rescanning never change originals. Only a confirmed Trash or Restore action moves selected model files.
 - Original-file downloads with HTTP Range support.
 
@@ -89,7 +89,7 @@ Bambu's own web URL handlers have documented platform differences and restrictio
 
 ## Recoverable local Trash
 
-Select model files individually or use **Select all shown** (up to 100 total). **Move to Trash** first shows the exact filenames, paths and IDs. Cancel makes no changes. Confirm moves only those model files into `.model-catalog-trash` inside the selected directory. Shared previews, textures, metadata and other files stay in place. This file-based behavior works with arbitrary model folders, including folders holding several variants or formats; it never assumes a whole folder belongs to one model. Cloud accounts, including Meshy, are never contacted.
+Select model files individually or use **Select all shown** (up to 100 total). **Move to Trash** first shows the exact filenames, paths and IDs. Cancel makes no changes. Confirm moves only those model files into `.model-catalog-trash` inside the selected directory. Shared previews, textures, metadata and other files stay in place. This file-based behavior works with arbitrary model folders, including folders holding several variants or formats; it never assumes a whole folder belongs to one model. Cloud accounts are never contacted.
 
 **Trash** lists recoverable files for the currently chosen directory. Select files, choose **Restore selected**, review and confirm. Originals return to the same paths. A conflicting existing path blocks restoration and is never overwritten. Trash survives an app restart and is excluded from all scans. Keep the `.model-catalog-trash` folder with its directory; moving or manually editing it may prevent automatic recovery. The app has no permanent-delete or empty-Trash action. Trashed files still occupy disk space until you manage them outside the app.
 
@@ -102,7 +102,7 @@ To disable file moves entirely, start with `--read-only`. Home Wi-Fi clients can
 | Format | Catalog/download | Interactive preview |
 | --- | --- | --- |
 | STL, OBJ, GLB, glTF, 3MF, PLY, FBX | Yes | Yes, subject to loader/browser limits |
-| Meshy, Blender, STEP/STP, IGES/IGS, 3DS, DAE, USD/USDZ, AMF | Yes | Nearby image when available; open geometry in its original application |
+| Other source formats, Blender, STEP/STP, IGES/IGS, 3DS, DAE, USD/USDZ, AMF | Yes | Nearby image when available; open geometry in its original application |
 | PNG, JPG/JPEG, WebP, GIF, AVIF | Preview-image tab | Image display; browser format support applies |
 
 OBJ preview shows geometry without loading MTL materials. glTF can load local `.bin` and supported texture sidecars inside the scanned root. Internet URLs and resources outside that root are blocked. Draco/Meshopt-compressed glTF, specialized FBX/3MF features, encrypted files, and other unsupported assets may need their original 3D application. Unsupported or failed previews remain cataloged and downloadable.

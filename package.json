@@ -1,6 +1,6 @@
 {
   "name": "model-directory-catalog",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Local visual catalog for 3D model folders, duplicate review, and recoverable Trash",
   "scripts": {

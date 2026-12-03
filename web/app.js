@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const state = { kind: 'model', page: 1, version: -1, session: null, status: null, items: [], total: 0, viewer: null, detail: null, detailEpoch: 0, types: '', busy: false, category: 'all', review: false, selecting: false, selected: new Set(), reviewRevision: -1 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const bytes = size => size < 1024 ? size + ' B' : size < 1048576 ? (size / 1024).toFixed(1) + ' KB' : size < 1073741824 ? (size / 1048576).toFixed(1) + ' MB' : (size / 1073741824).toFixed(2) + ' GB';
+const formatLabel = ext => ext === 'MESHY' ? 'Source model' : ext;
 const fileUrl = id => '/api/file?id=' + encodeURIComponent(id) + '&v=' + state.version;
 let viewerModule, searchTimer, requestId = 0, polling = false;
 const thumbCache = new Map(), thumbStarted = new Set();
@@ -24,7 +25,7 @@ async function refreshStatus() {
     $('scan-issues').hidden = !status.errors.length && !status.skipped_symlinks;
     $('issue-text').textContent = (status.skipped_symlinks ? status.skipped_symlinks + ' symbolic links skipped.\n' : '') + status.errors.map(x => x.path + ': ' + x.error).join('\n');
     const types = status.types.join(',');
-    if (types !== state.types) { const selected = $('type').value; state.types = types; $('type').replaceChildren(new Option('Every format', ''), ...status.types.map(x => new Option(x, x))); if (status.types.includes(selected)) $('type').value = selected; }
+    if (types !== state.types) { const selected = $('type').value; state.types = types; $('type').replaceChildren(new Option('Every format', ''), ...status.types.map(x => new Option(formatLabel(x), x))); if (status.types.includes(selected)) $('type').value = selected; }
     if (status.version !== state.version) { state.selected.clear(); state.version = status.version; state.page = 1; thumbCache.clear(); thumbStarted.clear(); await loadPage(); }
     if (status.review.revision !== state.reviewRevision) { state.reviewRevision = status.review.revision; await loadPage(); }
     $('analyze-exact').disabled = status.scanning || status.review.running || !status.root_name;
@@ -59,7 +60,7 @@ function render() {
   $('results').textContent = state.total ? state.total.toLocaleString() + ' ' + (state.kind === 'model' ? 'model files' : 'preview images') + ' · Showing ' + ((state.page - 1) * 48 + 1) + '–' + Math.min(state.page * 48, state.total) : (state.status?.root_name ? 'No matching files.' : '');
   $('grid').innerHTML = state.items.map(x => {
     const image = x.kind === 'image' ? fileUrl(x.id) : x.preview_id ? fileUrl(x.preview_id) : thumbCache.get(state.version + ':' + x.id);
-    return `<div class="selectable-card ${state.selected.has(x.id) ? 'selected' : ''}">${state.selecting && x.kind === 'model' ? `<label class="select-marker"><input type="checkbox" data-select="${x.id}" aria-label="Select ${esc(x.title)} (${esc(x.path)})" ${state.selected.has(x.id) ? 'checked' : ''}></label>` : ''}<button class="card" data-id="${x.id}" aria-label="View ${esc(x.title)} (${esc(x.path)})"><div class="cover">${image ? `<img loading="lazy" src="${esc(image)}" alt="${esc(x.title)}">` : `<div class="placeholder"><b>◇</b><span>${x.previewable ? '3D preview' : 'Open file details'}</span></div>`}<span class="format">${esc(x.ext)}</span></div><div class="card-body"><div class="group-badge">${state.review ? esc(({name_group:'Same name / prompt',exact_group:'Exact file group',visual_group:'Similar appearance'})[$('review-mode').value] + ' · ' + String(x[$('review-mode').value] || '').slice(1,9)) : ''}</div><div class="card-title">${esc(x.title)}</div><div class="card-path" title="${esc(x.path)}">${esc(x.path)}</div><div class="card-meta"><span>${bytes(x.bytes)}</span><span>${x.triangles ? x.triangles.toLocaleString() + ' triangles' : x.kind === 'model' ? 'Original file' : 'Preview'}</span></div></div></button></div>`;
+    return `<div class="selectable-card ${state.selected.has(x.id) ? 'selected' : ''}">${state.selecting && x.kind === 'model' ? `<label class="select-marker"><input type="checkbox" data-select="${x.id}" aria-label="Select ${esc(x.title)} (${esc(x.path)})" ${state.selected.has(x.id) ? 'checked' : ''}></label>` : ''}<button class="card" data-id="${x.id}" aria-label="View ${esc(x.title)} (${esc(x.path)})"><div class="cover">${image ? `<img loading="lazy" src="${esc(image)}" alt="${esc(x.title)}">` : `<div class="placeholder"><b>◇</b><span>${x.previewable ? '3D preview' : 'Open file details'}</span></div>`}<span class="format">${esc(formatLabel(x.ext))}</span></div><div class="card-body"><div class="group-badge">${state.review ? esc(({name_group:'Same name / prompt',exact_group:'Exact file group',visual_group:'Similar appearance'})[$('review-mode').value] + ' · ' + String(x[$('review-mode').value] || '').slice(1,9)) : ''}</div><div class="card-title">${esc(x.title)}</div><div class="card-path" title="${esc(x.path)}">${esc(x.path)}</div><div class="card-meta"><span>${bytes(x.bytes)}</span><span>${x.triangles ? x.triangles.toLocaleString() + ' triangles' : x.kind === 'model' ? 'Original file' : 'Preview'}</span></div></div></button></div>`;
   }).join('');
   for (const card of $('grid').querySelectorAll('.card')) {
     const entry = state.items.find(x => x.id === card.dataset.id);
@@ -96,7 +97,7 @@ function closeDetail() { state.detailEpoch++; detailAbort?.abort(); state.viewer
 function detail(entry) {
   detailAbort?.abort(); state.detailEpoch++; state.detail = entry; state.viewer?.dispose(); state.viewer = null; $('viewer').replaceChildren(); $('viewer-message').textContent = '';
   $('copy-id').textContent = 'Copy ID';
-  $('detail-type').textContent = entry.ext + ' · ' + (entry.kind === 'model' ? 'Model file' : 'Preview image');
+  $('detail-type').textContent = formatLabel(entry.ext) + ' · ' + (entry.kind === 'model' ? 'Model file' : 'Preview image');
   $('detail-title').textContent = entry.title; $('detail-path').textContent = entry.path;
   $('detail-data').innerHTML = `<dt>Catalog file ID</dt><dd id="detail-id" class="mono">${esc(entry.id)}</dd><dt>File size</dt><dd>${bytes(entry.bytes)}</dd><dt>Modified</dt><dd>${esc(new Date(entry.modified).toLocaleString())}</dd>${entry.triangles ? `<dt>Triangles</dt><dd>${entry.triangles.toLocaleString()}</dd>` : ''}${entry.source_id ? `<dt>Source model ID</dt><dd class="mono">${esc(entry.source_id)}</dd>` : ''}`;
   const image = entry.kind === 'image' ? fileUrl(entry.id) : entry.preview_id ? fileUrl(entry.preview_id) : thumbCache.get(state.version + ':' + entry.id);

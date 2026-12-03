@@ -86,7 +86,7 @@ class LocalTrash:
             raise ValueError('Too many pending reviews. Wait a few minutes.')
         self.plans[token] = {'root': root, 'rows': rows, 'action': action, 'version': version, 'client': client, 'expires': time.monotonic() + 300}
         return {'preview_token': token, 'action': action, 'entries': [x['entry'] for x in rows],
-                'scope': 'Only the listed model files move. Shared previews, textures, metadata and other files stay in place. Nothing changes in Meshy or any cloud account.'}
+                'scope': 'Only the listed model files move. Shared previews, textures, metadata and other files stay in place. Cloud accounts are never changed.'}
 
     def commit(self, root, token, confirm, version, client):
         if confirm is not True or not isinstance(token, str):
