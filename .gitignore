@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+web/viewer.bundle.js
+web/viewer.bundle.js.LEGAL.txt
+releases/
+.env
+*.log
+demo/*
+!demo/README.txt

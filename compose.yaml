@@ -1,0 +1,20 @@
+services:
+  model-catalog:
+    build: .
+    ports:
+      - "8068:8068"
+    volumes:
+      - type: bind
+        source: ${MODEL_DIRECTORY:?Set MODEL_DIRECTORY to the folder you want to browse}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
