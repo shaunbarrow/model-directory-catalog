@@ -1,12 +1,16 @@
 {
   "name": "model-directory-catalog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Local, read-only visual catalog for 3D model directories",
+  "description": "Local visual catalog for 3D model folders, duplicate review, and recoverable Trash",
   "scripts": {
     "build": "esbuild src/viewer.js --bundle --minify --format=esm --legal-comments=linked --outfile=web/viewer.bundle.js",
     "check": "node --check web/app.js && node --check src/viewer.js"
   },
-  "dependencies": {"three": "0.187.0"},
-  "devDependencies": {"esbuild": "0.28.2"}
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
 }

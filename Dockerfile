@@ -7,11 +7,11 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
-COPY catalog.py ./
+COPY catalog.py catalog_features.py local_trash.py ./
 COPY web ./web
 COPY --from=viewer /build/web/viewer.bundle.js /build/web/viewer.bundle.js.LEGAL.txt ./web/
 COPY LICENSE THIRD_PARTY_NOTICES.txt ./
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 10001:10001
 EXPOSE 8068
-CMD ["python", "-B", "catalog.py", "--root", "/models", "--host", "0.0.0.0", "--locked-root", "--no-open"]
+CMD ["python", "-B", "catalog.py", "--root", "/models", "--host", "0.0.0.0", "--locked-root", "--no-open", "--read-only"]

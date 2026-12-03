@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only directory catalog. Python 3.9+, no runtime packages required."""
+"""Local directory catalog with recoverable Trash. Python 3.9+, no runtime packages required."""
 import argparse
 import hashlib
 import ipaddress
@@ -18,6 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit, quote
 import webbrowser
 import zipfile
+from catalog_features import CATEGORIES, classify, visual_groups
+from local_trash import LocalTrash, TRASH, safe, fingerprint
 
 APP = Path(__file__).resolve().parent
 MODELS = {'.stl', '.obj', '.glb', '.gltf', '.3mf', '.ply', '.fbx', '.meshy',
@@ -54,7 +56,7 @@ def scan_directory(root, progress=lambda count: None, cancelled=lambda: False):
     for directory, dirs, files in os.walk(root, followlinks=False, onerror=on_error):
         linked_dirs = [d for d in dirs if Path(directory, d).is_symlink()]
         skipped += len(linked_dirs)
-        dirs[:] = sorted([d for d in dirs if d not in linked_dirs], key=str.casefold)
+        dirs[:] = sorted([d for d in dirs if d not in linked_dirs and d != TRASH], key=str.casefold)
         for name in sorted(files, key=str.casefold):
             if cancelled():
                 return None
@@ -144,6 +146,9 @@ def scan_directory(root, progress=lambda count: None, cancelled=lambda: False):
         title = meta.get('name') or meta.get('title')
         if isinstance(title, str) and title.strip():
             entry['title'] = title.strip()[:200]
+        prompt = meta.get('prompt') or meta.get('text')
+        if isinstance(prompt, str):
+            entry['prompt'] = prompt[:4000]
         if isinstance(meta.get('id'), str):
             entry['source_id'] = meta['id'][:200]
         if isinstance(meta.get('phase'), str):
@@ -151,6 +156,7 @@ def scan_directory(root, progress=lambda count: None, cancelled=lambda: False):
         if entry['bytes'] > MAX_MODEL_PREVIEW:
             entry['previewable'] = False
             entry['preview_note'] = 'This file exceeds the 256 MB viewer limit. Download it to open locally.'
+    classify(entries)
     entries.sort(key=lambda x: x['path'].casefold())
     progress(visited)
     return {'root': root, 'entries': entries, 'index': {x['id']: x for x in entries},
@@ -158,10 +164,13 @@ def scan_directory(root, progress=lambda count: None, cancelled=lambda: False):
 
 
 class Catalog:
-    def __init__(self, locked=False):
+    def __init__(self, locked=False, read_only=False):
         self.lock = threading.RLock()
         self.token = secrets.token_urlsafe(32)
         self.locked = locked
+        self.read_only = read_only
+        self.trash = LocalTrash()
+        self.review = {'running': False, 'revision': 0, 'error': None, 'checked': 0, 'visual_checked': 0}
         self.generation = 0
         self.scan_id = 0
         self.root = None
@@ -170,9 +179,11 @@ class Catalog:
 
     def start_scan(self, folder):
         root = Path(folder).expanduser().resolve(strict=True)
-        if not root.is_dir():
-            raise ValueError('Choose an existing directory.')
+        if not root.is_dir() or TRASH in root.parts:
+            raise ValueError('Choose an existing model directory outside the catalog Trash.')
         with self.lock:
+            self.trash.plans.clear()
+            self.review = {'running': False, 'revision': 0, 'error': None, 'checked': 0, 'visual_checked': 0}
             self.scan_id += 1
             scan_id = self.scan_id
             self.root = root
@@ -197,6 +208,51 @@ class Catalog:
                         self.state.update(scanning=False, error=str(error)[:200])
         threading.Thread(target=work, daemon=True).start()
 
+    def analyze_exact(self):
+        with self.lock:
+            if not self.result or self.state['scanning'] or self.review['running']:
+                raise ValueError('Wait for the current scan or review to finish.')
+            root, scan_id = self.root, self.scan_id
+            entries = [dict(x) for x in self.result['entries'] if x['kind'] == 'model']
+            self.review.update(running=True, checked=0, error=None)
+        def work():
+            groups, sizes, checked, failures = {}, {}, 0, 0
+            for entry in entries:
+                sizes.setdefault((entry['ext'], entry['bytes']), []).append(entry)
+            for bucket in sizes.values():
+                if len(bucket) < 2:
+                    continue
+                for entry in bucket:
+                    if scan_id != self.scan_id:
+                        return
+                    try:
+                        path = safe(root, entry['path'])
+                        before = fingerprint(path)
+                        if before[2:] != [entry['bytes'], entry['mtime_ns']]:
+                            raise ValueError('File changed since scan.')
+                        digest = hashlib.sha256()
+                        with path.open('rb') as f:
+                            while True:
+                                block = f.read(1024 * 1024)
+                                if not block:
+                                    break
+                                if scan_id != self.scan_id:
+                                    return
+                                digest.update(block)
+                        if fingerprint(path) != before:
+                            raise ValueError('File changed during review.')
+                        groups.setdefault((entry['ext'], digest.hexdigest()), []).append(entry['id'])
+                        checked += 1
+                    except (OSError, ValueError):
+                        failures += 1
+            mapping = {ident: 'E'+key[1] for key, rows in groups.items() if len(rows) > 1 for ident in rows}
+            with self.lock:
+                if scan_id == self.scan_id and self.result:
+                    for x in self.result['entries']:
+                        x['exact_group'] = mapping.get(x['id'])
+                    self.review.update(running=False, checked=checked, error=(str(failures)+' changed or unreadable files skipped.') if failures else None, revision=self.review['revision']+1)
+        threading.Thread(target=work, daemon=True).start()
+
     def status(self):
         with self.lock:
             result = self.result
@@ -207,12 +263,13 @@ class Catalog:
                     'images': sum(x['kind'] == 'image' for x in entries), 'types': types,
                     'errors': result['errors'] if result else [],
                     'skipped_symlinks': result['skipped_symlinks'] if result else 0,
-                    'locked': self.locked}
+                    'locked': self.locked, 'review': dict(self.review),
+                    'categories': [{'key': 'all', 'label': 'All designs'}] + [{'key': k, 'label': label} for k, label, _ in CATEGORIES] + [{'key': 'other', 'label': 'Other designs'}]}
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
-    server_version = 'ModelDirectoryCatalog/0.1'
+    server_version = 'ModelDirectoryCatalog/0.2'
 
     @property
     def catalog(self):
@@ -277,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
             url = urlsplit(self.path)
             query = parse_qs(url.query)
             if url.path == '/api/session':
-                return self.json(200, {'token': self.catalog.token, 'can_choose': self.local() and not self.catalog.locked})
+                return self.json(200, {'token': self.catalog.token, 'can_choose': self.local() and not self.catalog.locked, 'can_trash': not self.catalog.read_only})
             if url.path == '/api/status':
                 return self.json(200, self.catalog.status())
             if url.path == '/api/browse':
@@ -292,6 +349,13 @@ class Handler(BaseHTTPRequestHandler):
                         if item.is_dir(follow_symlinks=False):
                             children.append({'name': item.name, 'path': str(Path(item.path))})
                 return self.json(200, {'path': str(folder), 'parent': str(folder.parent), 'children': sorted(children, key=lambda x: x['name'].casefold())})
+            if url.path == '/api/trash':
+                with self.catalog.lock:
+                    return self.json(200, {'items': self.catalog.trash.rows(self.catalog.root) if self.catalog.root else []})
+            if url.path == '/api/review/items':
+                with self.catalog.lock:
+                    result = self.catalog.result
+                    return self.json(200, {'version': self.catalog.generation, 'items': [{'id': x['id'], 'preview_id': x['preview_id']} for x in result['entries'] if x['kind'] == 'model'] if result else []})
             if url.path == '/api/catalog':
                 with self.catalog.lock:
                     result = self.catalog.result
@@ -303,8 +367,25 @@ class Handler(BaseHTTPRequestHandler):
                 folder = query.get('folder', [''])[0].casefold().strip('/')
                 entries = [x for x in entries if x['kind'] == kind and
                            (not extension or x['ext'] == extension) and
-                           (not search or search in (x['title'] + ' ' + x['path'] + ' ' + (x['source_id'] or '')).casefold()) and
+                           (not search or search in (x['title'] + ' ' + x['path'] + ' ' + (x['source_id'] or '') + ' ' + x.get('prompt', '')).casefold()) and
                            (not folder or x['folder'].casefold() == folder or x['folder'].casefold().startswith(folder + '/'))]
+                category = query.get('category', ['all'])[0]
+                if category != 'all':
+                    entries = [x for x in entries if category in x.get('categories', [])]
+                review = query.get('review', [''])[0]
+                if review in ('name_group', 'exact_group', 'visual_group'):
+                    groups = {}
+                    for x in entries:
+                        if x.get(review):
+                            groups.setdefault(x[review], []).append(x)
+                    entries = [x for group in groups.values() if len(group) > 1 for x in group]
+                order = query.get('sort', ['path'])[0]
+                if order == 'name':
+                    entries.sort(key=lambda x: (x['title'].casefold(), x['path'].casefold()))
+                elif order in ('newest', 'oldest'):
+                    entries.sort(key=lambda x: (x['modified'], x['path']), reverse=order == 'newest')
+                if review in ('name_group', 'exact_group', 'visual_group'):
+                    entries.sort(key=lambda x: x.get(review) or '')
                 size = min(120, max(1, int(query.get('limit', ['48'])[0])))
                 page = max(1, int(query.get('page', ['1'])[0]))
                 return self.json(200, {'items': entries[(page-1)*size:page*size], 'total': len(entries),
@@ -357,7 +438,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get('Content-Length', '0'))
-            if length < 1 or length > 8192:
+            if length < 1 or length > (1024 * 1024 if self.path == '/api/review/visual' else 16384):
                 self.close_connection = True
                 return self.fail(413, 'Invalid request size.')
             payload = self.rfile.read(length)
@@ -371,6 +452,49 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(payload)
             if not isinstance(data, dict):
                 return self.fail(400, 'Invalid request.')
+            if self.path == '/api/review/exact':
+                if data:
+                    return self.fail(400, 'Invalid review request.')
+                self.catalog.analyze_exact()
+                return self.json(202, {'running': True})
+            if self.path == '/api/review/visual':
+                with self.catalog.lock:
+                    if data.get('version') != self.catalog.generation or not self.catalog.result or self.catalog.state['scanning']:
+                        return self.fail(409, 'The scan changed. Analyze previews again.')
+                    rows = data.get('signatures')
+                    if not isinstance(rows, list) or len(rows) > 5000:
+                        return self.fail(400, 'Analyze at most 5,000 model previews at a time.')
+                    signatures, seen = [], set()
+                    for row in rows:
+                        if not isinstance(row, dict) or not isinstance(row.get('id'), str) or row['id'] in seen:
+                            raise ValueError('Invalid preview signature.')
+                        entry = self.catalog.result['index'].get(row['id'])
+                        if not entry or entry['kind'] != 'model' or not entry['preview_id'] or not re.fullmatch('[0-9a-f]{16}', str(row.get('hash', ''))):
+                            raise ValueError('Invalid preview signature.')
+                        ratio = row.get('ratio')
+                        if not isinstance(ratio, (int, float)) or not .001 <= ratio <= 1000:
+                            raise ValueError('Invalid preview shape.')
+                        seen.add(row['id']); signatures.append((row['id'], int(row['hash'], 16), ratio))
+                    mapping = visual_groups(signatures)
+                    for x in self.catalog.result['entries']:
+                        x['visual_group'] = mapping.get(x['id'])
+                    self.catalog.review.update(visual_checked=len(rows), revision=self.catalog.review['revision']+1)
+                return self.json(200, {'checked': len(rows), 'groups': len(set(mapping.values()))})
+            if self.path in ('/api/trash/preview', '/api/trash/commit'):
+                if self.catalog.read_only:
+                    return self.fail(403, 'Trash is disabled in read-only mode.')
+                # A scan and an exact-ID file move cannot race each other.
+                with self.catalog.lock:
+                    if not self.catalog.result or self.catalog.state['scanning']:
+                        return self.fail(409, 'Wait for the directory scan to finish.')
+                    if origin != 'http://' + self.headers.get('Host', ''):
+                        return self.fail(403, 'Use the catalog confirmation controls.')
+                    if self.path.endswith('/preview'):
+                        answer = self.catalog.trash.preview(self.catalog.root, self.catalog.result['entries'], data.get('action'), data.get('ids'), self.catalog.generation, self.client_address[0])
+                    else:
+                        answer = self.catalog.trash.commit(self.catalog.root, data.get('preview_token'), data.get('confirm'), self.catalog.generation, self.client_address[0])
+                        self.catalog.start_scan(self.catalog.root)
+                return self.json(200, answer)
             if self.path == '/api/scan':
                 if not self.local() or self.catalog.locked:
                     return self.fail(403, 'Choose folders on the computer running the catalog.')
@@ -384,11 +508,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.catalog.start_scan(self.catalog.root)
                 return self.json(202, {'scanning': True})
             return self.fail(404, 'Not found.')
-        except (ValueError, OSError, UnicodeError):
-            self.fail(400, 'Enter an existing, readable directory path.')
+        except (ValueError, OSError, UnicodeError) as error:
+            message = str(error)[:240] if self.path.startswith(('/api/trash/', '/api/review/')) else 'Enter an existing, readable directory path.'
+            self.fail(400, message)
 
     def do_DELETE(self):
-        self.fail(405, 'This catalog is read-only.')
+        self.fail(405, 'Use the recoverable Trash controls. Permanent deletion is not available.')
 
     do_PUT = do_DELETE
     do_PATCH = do_DELETE
@@ -440,7 +565,7 @@ def make_server(host, port, catalog):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Browse a 3D model directory without modifying its files.')
+    parser = argparse.ArgumentParser(description='Browse and review local 3D models, with confirmed recoverable Trash.')
     parser.add_argument('directory', nargs='?', help='Folder to scan; alternatively choose one in the browser')
     parser.add_argument('--root', help='Folder to scan (same as the positional directory)')
     parser.add_argument('--host', default='127.0.0.1', help='Default: localhost. Use 0.0.0.0 for trusted home Wi-Fi.')
@@ -448,8 +573,9 @@ def main():
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser automatically')
     parser.add_argument('--locked-root', action='store_true', help='Disable choosing another folder; useful for Docker')
     parser.add_argument('--demo', action='store_true', help='Scan the included synthetic demo')
+    parser.add_argument('--read-only', action='store_true', help='Disable Trash and Restore; browse and review only')
     args = parser.parse_args()
-    catalog = Catalog(args.locked_root)
+    catalog = Catalog(args.locked_root, args.read_only)
     if args.demo:
         from scripts.make_demo import create_demo
         create_demo(APP / 'demo')
@@ -461,7 +587,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, 'Cannot start catalog: {}\n'.format(error))
     url = 'http://127.0.0.1:{}/'.format(server.server_port)
-    print('\nModel Directory Catalog\nOpen: '+url+'\nRead-only: source files are never changed.\n', flush=True)
+    print('\nModel Directory Catalog\nOpen: '+url+'\nBrowsing keeps originals intact. Only confirmed Trash actions move selected model files.\n', flush=True)
     if server.lan:
         print('Home Wi-Fi access enabled on port {}. Use this computer’s private IP address on your iPad.\nFolder changes remain available only on this computer.\n'.format(server.server_port), flush=True)
     if not args.no_open:

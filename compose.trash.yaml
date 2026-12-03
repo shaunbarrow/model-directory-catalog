@@ -1,0 +1,12 @@
+# Optional: enable confirmed recoverable model-file moves in Docker.
+# Use with: docker compose -f compose.yaml -f compose.trash.yaml up -d --build
+services:
+  model-catalog:
+    command: ["python", "-B", "catalog.py", "--root", "/models", "--host", "0.0.0.0", "--locked-root", "--no-open"]
+    volumes:
+      - type: bind
+        source: ${MODEL_DIRECTORY:?Set MODEL_DIRECTORY to the folder you want to browse}
+        target: /models
+        read_only: false
+        bind:
+          create_host_path: false

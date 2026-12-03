@@ -19,7 +19,7 @@ function dispose(object) {
     }
   });
 }
-async function load(entry, url) {
+async function load(entry, url, signal) {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(value => {
     if (/^(blob:|data:)/i.test(value)) return value;
@@ -27,7 +27,7 @@ async function load(entry, url) {
     if (value.startsWith('/')) throw Error('Absolute model resources are blocked.');
     return '/api/resource/' + entry.id + '/' + encodeURIComponent(value);
   });
-  const response = await fetch(url);
+  const response = await fetch(url, {signal});
   if (!response.ok) throw Error('The model is no longer available. Scan the directory again.');
   if (Number(response.headers.get('content-length')) > 256 * 1024 * 1024) { await response.body?.cancel(); throw Error('This model exceeds the 256 MB preview limit.'); }
   const bytes = await response.arrayBuffer();
@@ -78,12 +78,12 @@ function frame(object, camera, controls) {
   if (controls) { controls.target.set(0, 0, 0); controls.update(); }
 }
 let thumbRenderer, chain = Promise.resolve();
-export function thumbnail(entry, url) {
+export function thumbnail(entry, url, signal) {
   const task = async () => {
     let model;
     try {
       if (!thumbRenderer) { thumbRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); thumbRenderer.setSize(360, 360); }
-      model = await load(entry, url);
+      model = await load(entry, url, signal);
       const scene = sceneFor(model.object), camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
       frame(model.object, camera); thumbRenderer.render(scene, camera);
       return thumbRenderer.domElement.toDataURL('image/jpeg', 0.8);
@@ -91,7 +91,7 @@ export function thumbnail(entry, url) {
   };
   const promise = chain.then(task, task); chain = promise.catch(() => {}); return promise;
 }
-export async function openViewer(container, entry, url) {
+export async function openViewer(container, entry, url, signal) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 1000);
@@ -106,7 +106,7 @@ export async function openViewer(container, entry, url) {
   const observer = new ResizeObserver(resize); observer.observe(container); resize();
   const cleanup = () => { disposed = true; cancelAnimationFrame(animation); observer.disconnect(); controls.dispose(); dispose(model?.object); renderer.dispose(); renderer.domElement.remove(); };
   try {
-    model = await load(entry, url);
+    model = await load(entry, url, signal);
     if (disposed) { dispose(model.object); return null; }
     scene = sceneFor(model.object); frame(model.object, camera, controls);
     function animate() { if (disposed) return; animation = requestAnimationFrame(animate); controls.update(); renderer.render(scene, camera); }
